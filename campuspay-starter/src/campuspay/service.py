@@ -36,7 +36,27 @@ class PaymentService:
             5. Returns True on success.
         """
         # TODO [Student A - Cycle 3]: Implement send_payment_notification!
-        raise NotImplementedError("Student A: implement send_payment_notification in Cycle 3!")
+        api_key = os.getenv("CAMPUSPAY_API_KEY")
+        if not api_key:
+            raise MissingApiKeyError("CAMPUSPAY_API_KEY not configured")
+
+        try:
+            response = requests.post(
+                self.notification_url,
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={
+                    "student_id": student_id,
+                    "amount_cents": amount_cents,
+                    "message": message,
+                },
+                timeout=5.0,
+            )
+        except requests.exceptions.RequestException as err:
+            raise NotificationFailedError("Failed to reach notification gateway") from err
+
+        if response.status_code != 200:
+            raise NotificationFailedError(f"HTTP error: {response.status_code}")
+        return True
 
     def pay_with_discount(self, student_id: str, amount_cents: int, item_name: str) -> int:
         """Applies student discount, deducts balance, and triggers notification.
@@ -53,4 +73,12 @@ class PaymentService:
             InsufficientFundsError: If wallet balance is less than final charged price.
         """
         # TODO [Student A - Cycle 3]: Implement pay_with_discount!
-        raise NotImplementedError("Student A: implement pay_with_discount in Cycle 3!")
+        wallet = self.repo.get_wallet(student_id)
+        charged_cents = amount_cents - calculate_discount(amount_cents, wallet.profile)
+
+        if wallet.balance_cents < charged_cents:
+            raise InsufficientFundsError(f"Insufficient funds: {student_id}")
+
+        wallet.balance_cents -= charged_cents
+        self.send_payment_notification(student_id, charged_cents, item_name)
+        return charged_cents
